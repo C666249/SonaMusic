@@ -1,2 +1,7 @@
-# SonaMusic
-SONA 声屿 · An independent audio player with flowing artwork ambience and FMV motion.
+# SONA · 声屿
+独立 Android 音乐播放器候选 V1.0.0（100）。包名 `dev.sona.music`。不覆盖 Lunaxy，不共享私有数据库，也不继承其签名。
+- 新 UI：批准的 SONA 流动氛围设计；单一 GPU 色场，封面真实取色；封面/标题/歌手/播放键共享元素；SVG 图标不套框。
+- 原生 Media3 后台服务、队列、同录音匹配与路由学习、用户授权的本机音频导入；曲库检索只返回元数据；实际播放状态由服务回读。
+- 迁移自 Lunaxy V181 固定提交 `0d7c00f32d61e11edea1614ba817b3b56a6bbdeb` 的核心见 CORE_PROVENANCE.json。没有修改原仓库。
+- 四线程 APK 更新采用 Range 校验和 SHA、包名、版本、证书验证与 PackageInstaller。独立正式更新渠道启用前必须配置独立固定签名及公开可访问的发布资产。
+- 候选版不等于已发布正式版；CI 必须通过，固定签名/真实覆盖安装/原生交互验收另设门禁。仅使用授权素材，不附带商业音乐。

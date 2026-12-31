@@ -37,10 +37,10 @@ class CDP:
 def visible_texts():
     adb('shell','uiautomator','dump','/sdcard/sona-window.xml')
     return ET.fromstring(adb('shell','cat','/sdcard/sona-window.xml'))
-def choose_node(texts):
+def choose_node(texts, exact=False):
     tree=visible_texts()
     for n in tree.iter('node'):
-        if any(t.lower() in (n.attrib.get('text','')+' '+n.attrib.get('content-desc','')).lower() for t in texts):
+        if any((t.lower() in [n.attrib.get('text','').strip().lower(), n.attrib.get('content-desc','').strip().lower()]) if exact else (t.lower() in (n.attrib.get('text','')+' '+n.attrib.get('content-desc','')).lower()) for t in texts):
             x=list(map(int,re.findall(r'\d+',n.attrib['bounds'])))
             if len(x)==4:
                 adb('shell','input','tap',str((x[0]+x[2])//2),str((x[1]+x[3])//2));return True
@@ -63,6 +63,14 @@ try:
         check_retry(lambda:choose_node(['Show roots','Open navigation drawer','显示根目录']), 'picker roots missing',10)
         check_retry(lambda:choose_node(['Downloads','下载']), 'downloads missing',10)
         check_retry(lambda:choose_node(['sona_test.wav','sona_test']), 'fixture missing',15)
+    # Multiple-selection DocumentsUI may require a separate Open/Select confirmation.
+    time.sleep(1)
+    screenshot('01b-picker-after-select')
+    print('after selection:', adb('shell','dumpsys','activity','activities').split('topResumedActivity=')[-1].splitlines()[0][:400])
+    tree=visible_texts()
+    (root/'picker.xml').write_text(ET.tostring(tree,encoding='unicode'))
+    if any('documentsui' in n.attrib.get('package','').lower() for n in tree.iter('node')):
+        choose_node(['Open','Select','Choose','打开','选择','确定'],exact=True)
     check_retry(lambda:c.js('document.querySelectorAll("#homeList .row").length>0'),'import did not finish',35)
     screenshot('02-library-import')
     c.tap('#homeList .row')
@@ -82,4 +90,12 @@ try:
     (root/'result.json').write_text(json.dumps({'status':'pass','playback':screen,'checks':['real import','real advancing PCM','native pause','rapid hero reversal','no leftover clone','back']},ensure_ascii=False))
 finally:
     screenshot('terminal')
-    (root/'logcat.txt').write_text(adb('logcat','-d','-t','3000'))
+    logs=adb('logcat','-d','-t','3000')
+    (root/'logcat.txt').write_text(logs)
+    print('\n'.join(line for line in logs.splitlines() if re.search(r'SonaImport|AndroidRuntime|FATAL EXCEPTION|ActivityTaskManager.*Displayed|DocumentsUI',line,re.I))[-12000:])
+    try:
+        tree=visible_texts()
+        (root/'terminal.xml').write_text(ET.tostring(tree,encoding='unicode'))
+        print('terminal UI:', [(n.attrib.get('text'),n.attrib.get('content-desc'),n.attrib.get('package')) for n in tree.iter('node') if n.attrib.get('text') or n.attrib.get('content-desc')][:35])
+        print('terminal web UI:',c.js('({local:state.local.length, recent:state.recent.length, rows:document.querySelectorAll("#homeList .row").length, text:document.body.innerText.slice(-700)})'))
+    except Exception as err:print('terminal diagnostic:',repr(err))

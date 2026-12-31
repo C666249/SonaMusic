@@ -1,0 +1,68 @@
+name: SONA Stable · fixed signer
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Promote verified signed APK to stable update channel'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: sona-stable-sign
+  cancel-in-progress: false
+jobs:
+  signed:
+    if: github.repository == 'C666249/SonaMusic' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    env:
+      SIGNER_SHA256: d3a2fc686760c5eed0b864e929b46a9ea84ede5038e70a11fa949b73ec31dce3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.5.0'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - run: python3 tests/verify.py && gradle --no-daemon :app:assembleRelease
+      - name: Sign and verify package, version, and independent certificate
+        env:
+          SONA_KEYSTORE_B64: ${{ secrets.SONA_KEYSTORE_B64 }}
+          SONA_KEYSTORE_PASSWORD: ${{ secrets.SONA_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$SONA_KEYSTORE_B64" && test -n "$SONA_KEYSTORE_PASSWORD"
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/sona-key.XXXX")
+          aligned=$(mktemp "$RUNNER_TEMP/sona-aligned.XXXX")
+          trap 'rm -f "$key" "$aligned"' EXIT
+          printf '%s' "$SONA_KEYSTORE_B64" | base64 --decode > "$key"
+          unset SONA_KEYSTORE_B64
+          fingerprint=$(keytool -exportcert -keystore "$key" -alias sona-release -storepass:env SONA_KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)
+          test "$fingerprint" = "$SIGNER_SHA256"
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p stable-out
+          "$bt/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$aligned"
+          "$bt/apksigner" sign --ks "$key" --ks-key-alias sona-release --ks-pass env:SONA_KEYSTORE_PASSWORD --key-pass env:SONA_KEYSTORE_PASSWORD --out stable-out/signed.apk "$aligned"
+          "$bt/apksigner" verify --verbose --print-certs stable-out/signed.apk > stable-out/signer.txt
+          "$bt/aapt" dump badging stable-out/signed.apk > stable-out/badging.txt
+          python3 scripts/release_manifest.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SONA-stable-signed
+          path: stable-out/*
+          if-no-files-found: error
+      - name: Publish immutable APK and advance verified update manifest
+        if: inputs.publish == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish.sh

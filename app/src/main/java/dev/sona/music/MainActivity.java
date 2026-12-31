@@ -34,6 +34,7 @@ public final class MainActivity extends Activity implements PlaybackService.List
     private int searchGeneration=0;
     private String lastKey="";
     private String lastState="";
+    private boolean firstReady;
     private SonaUpdater updater;
     private final ServiceConnection connection=new ServiceConnection(){
         public void onServiceConnected(ComponentName n, IBinder b){service=((PlaybackService.LocalBinder)b).getService();service.setListener(MainActivity.this);refreshLibrary();}
@@ -84,7 +85,7 @@ public final class MainActivity extends Activity implements PlaybackService.List
       List<Song> local=new ArrayList<>();for(OfflineStore.Record r:offline.all())if(r.exists())local.add(r.song);
       JSONObject j=new JSONObject();j.put("local",songs(local));j.put("favorites",songs(library.favorites()));j.put("recent",songs(library.history()));
       if(service!=null)j.put("queue",songs(service.queueSnapshot()));else j.put("queue",new JSONArray());
-      j.put("version","1.0.0");send("library",j);
+      j.put("version",getPackageManager().getPackageInfo(getPackageName(),0).versionName);send("library",j);
       io.execute(()->{try{RecommendationEngine.PersonalizationInsights x=recommendations.insights(library.favorites(),library.playlists(),library.history());String summary="学习样本 "+x.learnedTracks+" 首 · 近期信号 "+x.recentEvents+" 次 · 完整播放 "+x.completes+" 次";if(!x.artists.isEmpty())summary+=" · 偏好 "+x.artists.get(0).name;send("taste",summary);}catch(Exception ignored){}});
     }catch(Exception e){send("nativeError","无法读取本机曲库");}}
     @Override public void onPlaybackChanged(PlaybackSnapshot s){

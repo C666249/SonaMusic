@@ -230,13 +230,16 @@ function setMode(m){mode=m;for(const v of ['home','search','library'])$(v+'Page'
 function rect(el){if(!el?.isConnected)return null;const r=el.getBoundingClientRect();return r.width&&r.height?{left:r.left,top:r.top,width:r.width,height:r.height,radius:getComputedStyle(el).borderRadius}:null}
 const flyMap=new Map();
 function geometry(key,el){return flyMap.has(key)?rect(flyMap.get(key).node):rect(el)}
-function stopHero(){for(const v of flyMap.values()){v.anim.cancel();v.node.remove();for(const h of v.hidden)h?.classList.remove('hero-suppressed')}flyMap.clear()}
+function releaseHero(key,rec){if(flyMap.get(key)!==rec)return;flyMap.delete(key);clearTimeout(rec.timer);rec.anim.cancel();rec.node.remove();for(const h of rec.hidden)h?.classList.remove('hero-suppressed')}
+function stopHero(){for(const [key,rec] of [...flyMap])releaseHero(key,rec);document.querySelectorAll('.hero-suppressed').forEach(e=>e.classList.remove('hero-suppressed'))}
 function fly(key,from,to,a,b,kind){if(!a||!b||rm)return;const n=(kind==='text'?to:from).cloneNode(true);n.removeAttribute('id');for(const ch of n.querySelectorAll('[id]'))ch.removeAttribute('id');n.className=kind==='cover'?'hero-fly':'hero-aux';n.style.position='fixed';n.style.margin='0';n.style.pointerEvents='none';n.style.zIndex='102';
  const s=getComputedStyle(to);if(kind==='text'){n.style.fontFamily=s.fontFamily;n.style.fontSize=s.fontSize;n.style.fontWeight=s.fontWeight;n.style.lineHeight=s.lineHeight;n.style.color=s.color;n.style.overflow='hidden'}
  const k=r=>({left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px',borderRadius:r.radius});
  Object.assign(n.style,k(b));document.body.append(n);from.classList.add('hero-suppressed');to.classList.add('hero-suppressed');
- const frames=kind==='text'?[{left:a.left+'px',top:a.top+'px',width:b.width+'px',height:b.height+'px',transform:'scale('+Math.max(.25,Math.min(3,a.height/b.height))+')'},{...k(b),transform:'scale(1)'}]:[{...k(a),transform:'none'},{...k(b),transform:'none'}];
- const anim=n.animate(frames,{duration:490,easing:'cubic-bezier(.18,.82,.22,1)',fill:'both'}),rec={node:n,anim,hidden:[from,to]};flyMap.set(key,rec);anim.finished.then(()=>{if(flyMap.get(key)===rec){n.remove();from.classList.remove('hero-suppressed');to.classList.remove('hero-suppressed');flyMap.delete(key)}},()=>{})
+ const sx=kind==='text'?Math.max(.25,Math.min(3,a.height/b.height)):a.width/b.width,sy=kind==='text'?sx:a.height/b.height;
+ const frames=[{transform:`translate3d(${a.left-b.left}px,${a.top-b.top}px,0) scale(${sx},${sy})`,borderRadius:a.radius},{transform:'translate3d(0,0,0) scale(1,1)',borderRadius:b.radius}];
+ const anim=n.animate(frames,{duration:490,easing:'cubic-bezier(.18,.82,.22,1)',fill:'both'}),rec={node:n,anim,hidden:[from,to],timer:0};flyMap.set(key,rec);
+ const finish=()=>releaseHero(key,rec);rec.timer=setTimeout(finish,560);anim.onfinish=finish;anim.finished.then(finish,()=>{})
 }
 function morph(open,slot){const row=slot?.closest('.row'),mini=slot===$('miniArtSlot')||!row;const small=mini?[$('miniArtSlot'),$('miniTitle'),$('miniArtist'),$('miniPlay')]:[slot,row.querySelector('strong'),row.querySelector('small'),row.querySelector('.play-dot')];const large=[$('detailSlot'),$('songTitle'),$('songArtist'),$('play')];const keys=['cover','title','artist','play'];const origin=open?small:large,dest=open?large:small;const g=keys.map((k,i)=>geometry(k,origin[i]));stopHero();
  playerOpen=open;$('app').classList.toggle('player-active',open);$('player').classList.toggle('open',open);$('player').inert=!open;$('player').setAttribute('aria-hidden',String(!open));$('shell').inert=open;$('dock').inert=open;document.body.style.overflow=open?'hidden':'';if(open)$('player').scrollTop=0;
@@ -244,6 +247,7 @@ function morph(open,slot){const row=slot?.closest('.row'),mini=slot===$('miniArt
 }
 function openPlayer(t,slot,a,autoplay){if(playerOpen)return;if(t.id==='none'){native('import');return}sourceSlot={track:t.id,element:slot,mode};if(autoplay){state.pos=0;state.duration=t.dur;state.preparing=true;state.error='';display(t);native('play',{id:t.id,queue:a.map(x=>x.id)})}else display(t);morph(true,slot)}
 function closePlayer(){if(!playerOpen)return;if(queueOpen){closeQueue();return}const slot=sourceSlot?.track===activeTrack.id&&sourceSlot.element?.isConnected?sourceSlot.element:$('miniArtSlot');morph(false,slot)}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopHero()})
 function openQueue(){if(queueOpen)return;queueOpen=true;rows($('queueList'),state.queue,true);$('queue').classList.add('open');$('shade').classList.add('open');$('queue').inert=false;$('queue').setAttribute('aria-hidden','false');$('player').inert=true}
 function closeQueue(){queueOpen=false;$('queue').classList.remove('open');$('shade').classList.remove('open');$('queue').inert=true;$('queue').setAttribute('aria-hidden','true');$('player').inert=!playerOpen}
 function showUpdate(title,body,busy=false){updateBusy=busy;$('updateTitle').textContent=title;$('updateText').textContent=body;$('updatePanel').inert=false;$('updatePanel').setAttribute('aria-hidden','false');$('updatePanel').classList.add('open');$('updateAccept').hidden=busy;$('updateCancel').textContent=busy?'暂停下载':'关闭'}

@@ -37,13 +37,16 @@ class CDP:
 def visible_texts():
     adb('shell','uiautomator','dump','/sdcard/sona-window.xml')
     return ET.fromstring(adb('shell','cat','/sdcard/sona-window.xml'))
-def choose_node(texts, exact=False):
+def choose_node(texts, exact=False, hold=False, resource=False):
     tree=visible_texts()
     for n in tree.iter('node'):
-        if any((t.lower() in [n.attrib.get('text','').strip().lower(), n.attrib.get('content-desc','').strip().lower()]) if exact else (t.lower() in (n.attrib.get('text','')+' '+n.attrib.get('content-desc','')).lower()) for t in texts):
+        if resource and any(t in n.attrib.get('resource-id','') for t in texts) or not resource and any((t.lower() in [n.attrib.get('text','').strip().lower(), n.attrib.get('content-desc','').strip().lower()]) if exact else (t.lower() in (n.attrib.get('text','')+' '+n.attrib.get('content-desc','')).lower()) for t in texts):
             x=list(map(int,re.findall(r'\d+',n.attrib['bounds'])))
             if len(x)==4:
-                adb('shell','input','tap',str((x[0]+x[2])//2),str((x[1]+x[3])//2));return True
+                xx=str((x[0]+x[2])//2); yy=str((x[1]+x[3])//2)
+                if hold:adb('shell','input','swipe',xx,yy,xx,yy,'850')
+                else:adb('shell','input','tap',xx,yy)
+                return True
     return False
 try:
     with wave.open('/tmp/sona_test.wav','wb') as w:
@@ -58,7 +61,7 @@ try:
     screenshot('01-home')
     assert c.js('document.documentElement.scrollWidth<=innerWidth+1')
     c.tap('#featurePlay')
-    try:check_retry(lambda:choose_node(['sona_test.wav','sona_test']),'picker file missing',10)
+    try:check_retry(lambda:choose_node(['sona_test.wav','sona_test'], exact=True, hold=True),'picker file missing',10)
     except AssertionError:
         check_retry(lambda:choose_node(['Show roots','Open navigation drawer','显示根目录']), 'picker roots missing',10)
         check_retry(lambda:choose_node(['Downloads','下载']), 'downloads missing',10)
@@ -70,7 +73,8 @@ try:
     tree=visible_texts()
     (root/'picker.xml').write_text(ET.tostring(tree,encoding='unicode'))
     if any('documentsui' in n.attrib.get('package','').lower() for n in tree.iter('node')):
-        choose_node(['Open','Select','Choose','打开','选择','确定'],exact=True)
+        # A long-press selects rather than launching the system audio preview.
+        check_retry(lambda:choose_node(['Open','Select','Choose','打开','选择','确定'],exact=True) or choose_node(['action_menu_open','action_menu_select'],resource=True),'picker confirmation missing',15)
     check_retry(lambda:c.js('document.querySelectorAll("#homeList .row").length>0'),'import did not finish',35)
     screenshot('02-library-import')
     c.tap('#homeList .row')

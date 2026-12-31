@@ -37,8 +37,8 @@ class CDP:
 def visible_texts():
     adb('shell','uiautomator','dump','/sdcard/sona-window.xml')
     return ET.fromstring(adb('shell','cat','/sdcard/sona-window.xml'))
-def choose_node(texts, exact=False, hold=False, resource=False):
-    tree=visible_texts()
+def choose_node(texts, exact=False, hold=False, resource=False, tree=None):
+    if tree is None:tree=visible_texts()
     for n in tree.iter('node'):
         if resource and any(t in n.attrib.get('resource-id','') for t in texts) or not resource and any((t.lower() in [n.attrib.get('text','').strip().lower(), n.attrib.get('content-desc','').strip().lower()]) if exact else (t.lower() in (n.attrib.get('text','')+' '+n.attrib.get('content-desc','')).lower()) for t in texts):
             x=list(map(int,re.findall(r'\d+',n.attrib['bounds'])))
@@ -51,6 +51,7 @@ def choose_node(texts, exact=False, hold=False, resource=False):
 try:
     with wave.open('/tmp/sona_test.wav','wb') as w:
         w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000);w.writeframes(b'\x00\x00'*(16000*25))
+    time.sleep(25) # Let the freshly booted Android system and DocumentsUI settle.
     adb('push','/tmp/sona_test.wav','/sdcard/Download/sona_test.wav')
     adb('shell','am','broadcast','-a','android.intent.action.MEDIA_SCANNER_SCAN_FILE','-d','file:///sdcard/Download/sona_test.wav')
     adb('shell','am','start','-n','dev.sona.music/.MainActivity')
@@ -61,11 +62,19 @@ try:
     screenshot('01-home')
     assert c.js('document.documentElement.scrollWidth<=innerWidth+1')
     c.tap('#featurePlay')
-    try:check_retry(lambda:choose_node(['sona_test.wav','sona_test'], exact=True, hold=True),'picker file missing',10)
-    except AssertionError:
-        check_retry(lambda:choose_node(['Show roots','Open navigation drawer','显示根目录']), 'picker roots missing',10)
-        check_retry(lambda:choose_node(['Downloads','下载']), 'downloads missing',10)
-        check_retry(lambda:choose_node(['sona_test.wav','sona_test']), 'fixture missing',15)
+    def choose_fixture():
+        tree=visible_texts()
+        nodes=list(tree.iter('node'))
+        if any("isn't responding" in n.attrib.get('text','') and n.attrib.get('package')=='android' for n in nodes):
+            print('Emulator system ANR encountered; waiting for genuine picker')
+            if choose_node(['Wait'],exact=True,tree=tree):time.sleep(8)
+            return False
+        if not any('documentsui' in n.attrib.get('package','').lower() for n in nodes):return False
+        if choose_node(['sona_test.wav','sona_test'],exact=True,hold=True,tree=tree):return True
+        if choose_node(['Downloads','下载'],exact=True,tree=tree):time.sleep(1);return False
+        if choose_node(['Show roots','Open navigation drawer','显示根目录'],tree=tree):time.sleep(1)
+        return False
+    check_retry(choose_fixture,'fixture not selectable in real Android picker',100)
     # Multiple-selection DocumentsUI may require a separate Open/Select confirmation.
     time.sleep(1)
     screenshot('01b-picker-after-select')

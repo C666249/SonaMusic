@@ -1,0 +1,84 @@
+"""Emulator smoke/interaction tests with an original silent PCM fixture, never external music."""
+import json,subprocess,time,urllib.request,websocket,wave,struct,re,pathlib,xml.etree.ElementTree as ET
+root=pathlib.Path('results');root.mkdir(exist_ok=True)
+def adb(*args):return subprocess.check_output(['adb',*args],stderr=subprocess.STDOUT).decode('utf-8','replace')
+def check_retry(fn,reason,timeout=35):
+    end=time.monotonic()+timeout
+    while time.monotonic()<end:
+        try:
+            r=fn()
+            if r:return r
+        except Exception:pass
+        time.sleep(.5)
+    raise AssertionError(reason)
+def screenshot(name):
+    with (root/(name+'.png')).open('wb') as f:subprocess.run(['adb','exec-out','screencap','-p'],stdout=f,check=True)
+def connect():
+    pid=check_retry(lambda:adb('shell','pidof','dev.sona.music').strip(),'process did not start')
+    adb('forward','tcp:9222','localabstract:webview_devtools_remote_'+pid.split()[0])
+    tabs=check_retry(lambda:json.load(urllib.request.urlopen('http://127.0.0.1:9222/json',timeout=3)),'debug WebView missing')
+    tab=next(t for t in tabs if 'sona.local' in t.get('url',''))
+    return websocket.create_connection(tab['webSocketDebuggerUrl'],timeout=10,suppress_origin=True)
+class CDP:
+    def __init__(self,s):self.s=s;self.id=0
+    def call(self,m,p=None):
+        self.id+=1; self.s.send(json.dumps(dict(id=self.id,method=m,params=p or {})))
+        while True:
+            x=json.loads(self.s.recv())
+            if x.get('id')==self.id:
+                if 'error'in x:raise RuntimeError(x['error'])
+                return x.get('result',{})
+    def js(self,j):return self.call('Runtime.evaluate',{'expression':j,'returnByValue':True})['result'].get('value')
+    def tap(self,sel):
+        xy=self.js(f'(()=>{{const e=document.querySelector({json.dumps(sel)});if(!e) return null; e.scrollIntoView({{block:"nearest"}});const b=e.getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2]}})()')
+        assert xy
+        self.call('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[dict(x=xy[0],y=xy[1])]})
+        self.call('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
+def visible_texts():
+    adb('shell','uiautomator','dump','/sdcard/sona-window.xml')
+    return ET.fromstring(adb('shell','cat','/sdcard/sona-window.xml'))
+def choose_node(texts):
+    tree=visible_texts()
+    for n in tree.iter('node'):
+        if any(t.lower() in (n.attrib.get('text','')+' '+n.attrib.get('content-desc','')).lower() for t in texts):
+            x=list(map(int,re.findall(r'\d+',n.attrib['bounds'])))
+            if len(x)==4:
+                adb('shell','input','tap',str((x[0]+x[2])//2),str((x[1]+x[3])//2));return True
+    return False
+try:
+    with wave.open('/tmp/sona_test.wav','wb') as w:
+        w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000);w.writeframes(b'\x00\x00'*(16000*25))
+    adb('push','/tmp/sona_test.wav','/sdcard/Download/sona_test.wav')
+    adb('shell','am','broadcast','-a','android.intent.action.MEDIA_SCANNER_SCAN_FILE','-d','file:///sdcard/Download/sona_test.wav')
+    adb('shell','am','start','-n','dev.sona.music/.MainActivity')
+    c=CDP(connect())
+    check_retry(lambda:c.js('typeof window.sonaEvent==="function"'),'web surface not initialized')
+    screenshot('01-home')
+    assert c.js('document.documentElement.scrollWidth<=innerWidth+1')
+    assert c.js('document.getElementById("ambient").dataset.renderer==="webgl"||document.getElementById("ambient").dataset.renderer==="canvas2d"')
+    c.tap('#featurePlay')
+    try:check_retry(lambda:choose_node(['sona_test.wav','sona_test']),'picker file missing',10)
+    except AssertionError:
+        check_retry(lambda:choose_node(['Show roots','Open navigation drawer','显示根目录']), 'picker roots missing',10)
+        check_retry(lambda:choose_node(['Downloads','下载']), 'downloads missing',10)
+        check_retry(lambda:choose_node(['sona_test.wav','sona_test']), 'fixture missing',15)
+    check_retry(lambda:c.js('document.querySelectorAll("#homeList .row").length>0'),'import did not finish',35)
+    screenshot('02-library-import')
+    c.tap('#homeList .row')
+    check_retry(lambda:c.js('document.getElementById("player").classList.contains("open")'),'player detail failed')
+    check_retry(lambda:c.js('state.playing && state.pos>0'),'actual playback has not advanced',30)
+    screen=c.js('({id:activeTrack.id,playing:state.playing,pos:state.pos,palette:ambient.dataset.palette})')
+    assert screen['playing'] and screen['pos']>0
+    screenshot('03-playing')
+    c.tap('#back');time.sleep(.12);c.tap('#miniOpen');time.sleep(.12);c.tap('#back');time.sleep(.65)
+    assert c.js('flyMap.size===0 && document.querySelectorAll(".hero-suppressed").length===0')
+    assert c.js('!playerOpen')
+    c.tap('#miniOpen');time.sleep(.65);c.tap('#like');time.sleep(.4)
+    c.tap('#play');check_retry(lambda:c.js('!state.playing'),'pause failed')
+    screenshot('04-paused')
+    adb('shell','input','keyevent','4');time.sleep(.7)
+    assert c.js('!playerOpen')
+    (root/'result.json').write_text(json.dumps({'status':'pass','playback':screen,'checks':['real import','real advancing PCM','native pause','rapid hero reversal','no leftover clone','back']},ensure_ascii=False))
+finally:
+    screenshot('terminal')
+    (root/'logcat.txt').write_text(adb('logcat','-d','-t','3000'))

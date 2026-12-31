@@ -34,7 +34,7 @@ public final class MainActivity extends Activity implements PlaybackService.List
     private int searchGeneration=0;
     private String lastKey="";
     private String lastState="";
-    private boolean firstReady;
+    
     private SonaUpdater updater;
     private final ServiceConnection connection=new ServiceConnection(){
         public void onServiceConnected(ComponentName n, IBinder b){service=((PlaybackService.LocalBinder)b).getService();service.setListener(MainActivity.this);refreshLibrary();}
@@ -47,6 +47,7 @@ public final class MainActivity extends Activity implements PlaybackService.List
         personalization=new PersonalizationStore(this);
         recommendations=new RecommendationEngine(this,new NeteaseApi(),new QQMusicApi(),personalization);
         updater=new SonaUpdater(this);
+        if((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)WebView.setWebContentsDebuggingEnabled(true);
         web=new WebView(this);
         web.setBackgroundColor(0xff25344f);
         WebSettings s=web.getSettings(); s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);
@@ -86,7 +87,7 @@ public final class MainActivity extends Activity implements PlaybackService.List
       JSONObject j=new JSONObject();j.put("local",songs(local));j.put("favorites",songs(library.favorites()));j.put("recent",songs(library.history()));
       if(service!=null)j.put("queue",songs(service.queueSnapshot()));else j.put("queue",new JSONArray());
       j.put("version",getPackageManager().getPackageInfo(getPackageName(),0).versionName);send("library",j);
-      io.execute(()->{try{RecommendationEngine.PersonalizationInsights x=recommendations.insights(library.favorites(),library.playlists(),library.history());String summary="学习样本 "+x.learnedTracks+" 首 · 近期信号 "+x.recentEvents+" 次 · 完整播放 "+x.completes+" 次";if(!x.artists.isEmpty())summary+=" · 偏好 "+x.artists.get(0).name;send("taste",summary);}catch(Exception ignored){}});
+      io.execute(()->{try{RecommendationEngine.PersonalizationInsights x=recommendations.insights(library.favorites(),library.playlists(),library.history());String summary="学习样本 "+x.learnedTracks+" 首 · 近期信号 "+x.recentEvents+" 次 · 完整播放 "+x.completes+" 次";if(!x.artists.isEmpty())summary+=" · 偏好 "+x.artists.get(0).name;send("taste",summary);SourceHealthStore health=new SourceHealthStore(this);JSONArray rows=new JSONArray();for(String provider:new String[]{"qdy","huibq","juhe","flower","grass","sixyin","ikun"}){JSONObject row=new JSONObject();row.put("provider",provider);JSONArray cells=new JSONArray();for(String platform:new String[]{"wy","tx","kw","kg"}){JSONObject cell=new JSONObject();cell.put("ok",health.platformOk(provider,platform));cell.put("fail",health.platformFail(provider,platform));cell.put("score",health.peekPlatformLearningScore(provider,platform));cells.put(cell);}row.put("cells",cells);rows.put(row);}send("matrix",rows);}catch(Exception ignored){}});
     }catch(Exception e){send("nativeError","无法读取本机曲库");}}
     @Override public void onPlaybackChanged(PlaybackSnapshot s){
       if(!ready)return;

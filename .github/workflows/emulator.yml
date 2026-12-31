@@ -5,7 +5,8 @@ on:
     branches: [main]
     paths:
       - .github/workflows/emulator.yml
-      - app/src/main/assets/index.html
+      - app/src/main/**
+      - app/build.gradle*
       - tests/qa_android.py
 permissions:
   contents: read

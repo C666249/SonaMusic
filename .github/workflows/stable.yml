@@ -33,7 +33,7 @@ jobs:
         with:
           packages: 'platform-tools'
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
-      - run: python3 tests/verify.py && gradle --no-daemon :app:assembleRelease
+      - run: python3 tests/verify.py && python3 tests/verify_range.py && gradle --no-daemon :app:assembleRelease
       - name: Sign and verify package, version, and independent certificate
         env:
           SONA_KEYSTORE_B64: ${{ secrets.SONA_KEYSTORE_B64 }}

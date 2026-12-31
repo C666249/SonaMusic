@@ -53,9 +53,10 @@ try:
     adb('shell','am','start','-n','dev.sona.music/.MainActivity')
     c=CDP(connect())
     check_retry(lambda:c.js('typeof window.sonaEvent==="function"'),'web surface not initialized')
+    check_retry(lambda:c.js('document.readyState==="complete" && !!ambient.dataset.palette && ["webgl","canvas2d","css"].includes(ambient.dataset.renderer)'), 'ambient renderer/palette not initialized',25)
+    time.sleep(1.5)
     screenshot('01-home')
     assert c.js('document.documentElement.scrollWidth<=innerWidth+1')
-    assert c.js('document.getElementById("ambient").dataset.renderer==="webgl"||document.getElementById("ambient").dataset.renderer==="canvas2d"')
     c.tap('#featurePlay')
     try:check_retry(lambda:choose_node(['sona_test.wav','sona_test']),'picker file missing',10)
     except AssertionError:

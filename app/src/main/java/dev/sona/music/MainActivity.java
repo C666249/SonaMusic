@@ -21,7 +21,8 @@ import java.util.concurrent.*;
 
 public final class MainActivity extends Activity implements PlaybackService.Listener {
     private WebView web;
-    private boolean ready,bound,visible;
+    private boolean ready,bound,visible,backPending;
+    private android.window.OnBackInvokedCallback platformBack;
     private PlaybackService service;
     private LibraryStore library;
     private PersonalizationStore personalization;
@@ -62,13 +63,15 @@ public final class MainActivity extends Activity implements PlaybackService.List
             @Override public void onPageFinished(WebView v,String url){if(url.equals("https://sona.local/index.html")){ready=true;updater.check(false);refreshLibrary();if(service!=null)onPlaybackChanged(service.snapshot());}}
         });
         setContentView(web);
+        if(Build.VERSION.SDK_INT>=33){platformBack=this::handleBack;getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,platformBack);}
         web.loadUrl("https://sona.local/index.html");
         bound=bindService(new Intent(this,PlaybackService.class),connection,BIND_AUTO_CREATE);
     }
     @Override protected void onResume(){super.onResume();visible=true;if(web!=null)web.onResume(); if(updater!=null)updater.check(false);}
     @Override protected void onPause(){visible=false;if(web!=null)web.onPause();super.onPause();}
-    @Override protected void onDestroy(){ready=false;if(service!=null)service.clearListener(this);if(bound)unbindService(connection);io.shutdownNow();if(updater!=null)updater.destroy();if(web!=null){web.removeJavascriptInterface("Sona");web.destroy();}super.onDestroy();}
-    @Override public void onBackPressed(){if(ready)web.evaluateJavascript("window.sonaBack()",value->{if("false".equals(value))finish();});else super.onBackPressed();}
+    @Override protected void onDestroy(){ready=false;if(Build.VERSION.SDK_INT>=33&&platformBack!=null){getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(platformBack);platformBack=null;}if(service!=null)service.clearListener(this);if(bound)unbindService(connection);io.shutdownNow();if(updater!=null)updater.destroy();if(web!=null){web.removeJavascriptInterface("Sona");web.destroy();}super.onDestroy();}
+    @Override public void onBackPressed(){handleBack();}
+    private void handleBack(){if(backPending||isFinishing()||isDestroyed())return;if(!ready||web==null){finish();return;}backPending=true;web.evaluateJavascript("typeof window.sonaBack==='function' && window.sonaBack()",value->{backPending=false;if("false".equals(value)&&!isFinishing()&&!isDestroyed())finish();});}
     public boolean visible(){return visible&&!isFinishing()&&!isDestroyed();}
     public void send(String event,Object value){runOnUiThread(()->{if(ready&&!isDestroyed()){String json=value instanceof JSONObject||value instanceof JSONArray?value.toString():JSONObject.quote(String.valueOf(value)); web.evaluateJavascript("window.sonaEvent("+JSONObject.quote(event)+","+json+")",null);}});}
     private JSONObject json(Song s){JSONObject j=s.toJson();try{j.put("id",s.key());j.put("dur",s.durationMs/1000d);j.put("art",art.getOrDefault(s.key(),""));}catch(Exception ignored){}return j;}

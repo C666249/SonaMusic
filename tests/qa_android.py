@@ -98,19 +98,31 @@ try:
     # live geometry retarget and simultaneous terminal handoff (synthetic UI-only perturbation).
     c.tap('#back')
     check_retry(lambda:c.js('flyMap.size===0 && !playerOpen'),'initial hero close failed',3)
-    c.js('''(()=>{window.heroTestFrames=[];window.heroTestStop=false;
-      function take(){heroTestFrames.push([...flyMap].map(([key,r])=>({key,pose:{...r.pose},rect:(()=>{const b=r.node.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width,h:b.height}})(),to:{...r.to},hidden:r.dest.classList.contains('hero-suppressed'),tag:r.layers[0].node.tagName})));if(!heroTestStop)requestAnimationFrame(take)}requestAnimationFrame(take);
+    c.js('''(()=>{window.heroTestFrames=[];window.heroTestStop=false;window.heroTestStart=null;window.heroTestEnd=null;
+      const inspect=()=>[...flyMap].map(([key,r])=>({key,pose:{...r.pose},rect:(()=>{const b=r.node.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width,h:b.height}})(),to:{...r.to},hidden:r.dest.classList.contains('hero-suppressed'),tag:r.layers[0].node.tagName}));
+      function take(){heroTestFrames.push(inspect());if(!heroTestStop)requestAnimationFrame(take)}requestAnimationFrame(take);
+      const originalStop=stopHero;window.heroTestRestore=()=>{stopHero=originalStop};
+      stopHero=function(flush=true){if(flush&&flyMap.size===4)window.heroTestEnd=inspect();return originalStop(flush)};
+      document.getElementById('miniOpen').addEventListener('click',()=>{
+        const icon=flyMap.get('play');if(icon)window.heroTestStart={icon:icon.layers[0].node.tagName,width:icon.from.w,targets:inspect()};
+        // Schedule the mid-flight change inside WebView, not across slow CDP round trips.
+        setTimeout(()=>{if(flyMap.size===4)document.querySelector('.player-main').style.paddingLeft='42px'},130)
+      },{once:true});
     })()''')
     start_width=c.js('document.querySelector("#miniPlay svg").getBoundingClientRect().width')
     c.tap('#miniOpen')
-    visual_width=c.js('''(()=>{const source=flyMap.get('play');if(!source||source.layers[0].node.tagName.toLowerCase()!=='svg')throw Error('hero icon was not actual SVG');document.querySelector('.player-main').style.paddingLeft='42px';return source.from.w})()''')
-    assert visual_width is not None and abs(visual_width-start_width)<1, (visual_width,start_width)
     check_retry(lambda:c.js('flyMap.size===0 && playerOpen'),'hero retarget not finished',5)
-    frames=c.js('(()=>{heroTestStop=true;return heroTestFrames.filter(a=>a.length)})()')
-    assert len(frames)>=5, 'not enough Android frame samples'
-    assert all(len(a)==4 and all(e['hidden'] for e in a) for a in frames),'early handoff or missing shared element'
-    assert all(max(abs(e['pose'][k]-e['rect'][k]) for k in ('x','y','w','h'))<1 for a in frames for e in a),'rendered overlay bounds drift'
-    assert abs(frames[0][3]['pose']['w']-start_width)<8, 'start measured button hit area rather than SVG'
+    evidence=c.js('(()=>{heroTestStop=true;heroTestRestore();return {start:heroTestStart,end:heroTestEnd,frames:heroTestFrames.filter(a=>a.length)}})()')
+    start=evidence['start'];frames=evidence['frames'];end=evidence['end']
+    assert start and start['icon'].lower()=='svg' and abs(start['width']-start_width)<1,(start,start_width)
+    assert len(frames)>=5, ('not enough Android frame samples',len(frames))
+    assert end and len(end)==4,'missing final painted handoff snapshot'
+    assert all(len(a)==4 and all(e['hidden'] for e in a) for a in frames+[end]),'early handoff or missing shared element'
+    assert all(max(abs(e['pose'][k]-e['rect'][k]) for k in ('x','y','w','h'))<1 for a in frames+[end] for e in a),'rendered overlay bounds drift'
+    initial=next(e for e in start['targets'] if e['key']=='title')['to']
+    assert any(abs(next(e for e in a if e['key']=='title')['to']['x']-initial['x'])>2 for a in frames), 'mid-flight geometry change never occurred'
+    for e in end:
+        assert max(abs(e['pose'][k]-e['to'][k]) for k in ['x','y','w','h','font'])<1,(e['key'],e['pose'],e['to'])
     for e in frames[-1]:
         assert max(abs(e['pose'][k]-e['to'][k]) for k in ['x','y','w','h','font'])<4,(e['key'],e['pose'],e['to'])
     print('PASS: Android shared-element frame ownership, SVG bounds, live retarget, terminal poses',len(frames))

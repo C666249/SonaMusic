@@ -84,6 +84,7 @@ public final class Song {
     }
 
     public String key() {
+        if("direct".equals(source))return "direct|"+java.util.UUID.nameUUIDFromBytes(sourceId.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         // A canonical identity remains stable even if preferred provider changes.
         return normalizeIdentity(title) + "|" + normalizeIdentity(artist) + "|" + Math.round(durationMs / 2000.0);
     }
@@ -139,6 +140,7 @@ public final class Song {
         if ("wy".equals(s)) return "网易";
         if ("ytm".equals(s)) return "YouTube Music";
         if ("local".equals(s)) return "本地";
+        if ("direct".equals(s)) return "授权链接";
         return s == null || s.trim().isEmpty() ? "未知来源" : s.trim().toUpperCase(java.util.Locale.ROOT);
     }
 

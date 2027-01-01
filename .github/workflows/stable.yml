@@ -56,22 +56,19 @@ jobs:
           "$bt/apksigner" verify --verbose --print-certs stable-out/signed.apk > stable-out/signer.txt
           "$bt/aapt" dump badging stable-out/signed.apk > stable-out/badging.txt
           python3 scripts/release_manifest.py
-          # An unpublished code+1 package tests the actual permanent signature.
+          # Real previous stable -> candidate, using the exact publicly distributed bytes.
           code=$(python3 -c 'import json; print(json.load(open("stable-out/stable-update.json"))["versionCode"])')
-          next=$((code+1))
           testdir=$(mktemp -d "$RUNNER_TEMP/sona-upgrade.XXXX")
-          cp app/build.gradle.kts "$testdir/build.gradle.kts"
-          trap 'cp "$testdir/build.gradle.kts" app/build.gradle.kts; rm -rf "$testdir"; rm -f "$key" "$aligned"' EXIT
-          sed -i "s/versionCode = $code;/versionCode = $next;/" app/build.gradle.kts
-          gradle --no-daemon :app:assembleRelease
-          cp "$testdir/build.gradle.kts" app/build.gradle.kts
-          "$bt/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$testdir/next-aligned.apk"
-          "$bt/apksigner" sign --ks "$key" --ks-key-alias sona-release --ks-pass env:SONA_KEYSTORE_PASSWORD --key-pass env:SONA_KEYSTORE_PASSWORD --out "$testdir/next.apk" "$testdir/next-aligned.apk"
+          trap 'rm -rf "$testdir"; rm -f "$key" "$aligned"' EXIT
+          curl --fail --location --silent --show-error https://github.com/C666249/SonaMusic/releases/download/sona-stable-channel/stable-update.json -o "$testdir/old.json"
+          oldurl=$(python3 -c 'import json,sys,os; m=json.load(open(sys.argv[1])); n=int(sys.argv[2]); assert m["packageName"]=="dev.sona.music" and m["channel"]=="stable" and m["certificateSha256"]==os.environ["SIGNER_SHA256"] and m["versionCode"]<n and m["apkUrl"]=="https://github.com/C666249/SonaMusic/releases/download/sona-stable-{0}/SONA-{0}.apk".format(m["versionCode"]); print(m["apkUrl"])' "$testdir/old.json" "$code")
+          curl --fail --location --silent --show-error "$oldurl" -o "$testdir/old.apk"
+          python3 -c 'import json,hashlib,sys,pathlib; m=json.load(open(sys.argv[1])); p=pathlib.Path(sys.argv[2]); assert p.stat().st_size==m["sizeBytes"] and hashlib.sha256(p.read_bytes()).hexdigest()==m["sha256"]' "$testdir/old.json" "$testdir/old.apk"
+          "$bt/apksigner" verify --print-certs "$testdir/old.apk" | grep -i "certificate SHA-256 digest: $SIGNER_SHA256"
           "$bt/apksigner" sign --ks "$key" --ks-key-alias sona-release --ks-pass env:SONA_KEYSTORE_PASSWORD --key-pass env:SONA_KEYSTORE_PASSWORD --out "$testdir/qa.apk" app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          "$bt/apksigner" verify --print-certs "$testdir/next.apk" | grep -i "certificate SHA-256 digest: $SIGNER_SHA256"
           unset SONA_KEYSTORE_PASSWORD
           rm -f "$key" "$aligned"
-          bash scripts/signed_upgrade_test.sh "stable-out/SONA-$code.apk" "$testdir/next.apk" "$testdir/qa.apk" "$next"
+          bash scripts/signed_upgrade_test.sh "$testdir/old.apk" "stable-out/SONA-$code.apk" "$testdir/qa.apk" "$code"
       - uses: actions/upload-artifact@v4
         with:
           name: SONA-stable-signed

@@ -32,6 +32,15 @@ jobs:
           sudo chmod a+rw /dev/kvm
           sdkmanager 'emulator' 'platforms;android-36' 'build-tools;36.0.0' 'system-images;android-36;default;x86_64'
           python3 tests/verify.py && python3 tests/verify_range.py
+          # Debug-only local fixture CA, generated anew. Never shipped in release.
+          mkdir -p app/src/debug/res/raw app/src/debug/res/xml
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$RUNNER_TEMP/sona-fixture-key.pem" -out app/src/debug/res/raw/qa_ca.pem -days 1 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' -addext 'basicConstraints=critical,CA:TRUE' >/dev/null 2>&1
+          cat > app/src/debug/AndroidManifest.xml <<'XML'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:networkSecurityConfig="@xml/qa_network_security"/></manifest>
+          XML
+          cat > app/src/debug/res/xml/qa_network_security.xml <<'XML'
+          <network-security-config><domain-config><domain>localhost</domain><trust-anchors><certificates src="@raw/qa_ca"/></trust-anchors></domain-config></network-security-config>
+          XML
           gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
           python3 -m pip install websocket-client
       - name: Real device UI and local PCM playback
@@ -68,6 +77,10 @@ jobs:
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard || true
           adb install app/build/outputs/apk/debug/app-debug.apk
+          python3 tests/serve_https_fixture.py app/src/debug/res/raw/qa_ca.pem "$RUNNER_TEMP/sona-fixture-key.pem" > fixture-server.log 2>&1 &
+          fixture=$!
+          trap 'kill "$emu" "$fixture" 2>/dev/null || true' EXIT
+          adb reverse tcp:18843 tcp:18843
           python3 tests/qa_android.py
           adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           adb shell am instrument -w -e phase write dev.sona.music.test/dev.sona.music.qa.LearningInstrumentation | tee results/route-learning-write.txt
@@ -82,4 +95,5 @@ jobs:
           name: SONA-Android-test-evidence
           path: |
             emulator.log
+            fixture-server.log
             results/

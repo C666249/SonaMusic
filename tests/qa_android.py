@@ -103,6 +103,17 @@ try:
     screenshot('04-paused')
     adb('shell','input','keyevent','4');time.sleep(.7)
     assert c.js('!playerOpen')
+    # Confirm an explicit authorized link reaches Media3 via real TLS, not a provider or catalog.
+    c.tap('#nav button[data-mode="search"]')
+    c.tap('#searchInput')
+    c.call('Input.insertText',{'text':'https://localhost:18843/sona_test.wav'})
+    c.tap('#submitSearch')
+    check_retry(lambda:c.js('!document.getElementById("directPlay").hidden'),'direct-link confirmation not shown',10)
+    c.tap('#directPlay')
+    check_retry(lambda:c.js('playerOpen && activeTrack.source==="direct" && state.playing && state.pos>0'),'authorized TLS audio not advancing',35)
+    assert c.js('!activeTrack.sourceId && !activeTrack.variants'),'raw direct URL leaked to WebView'
+    screenshot('05-authorized-https')
+    print('PASS: authorized self-generated HTTPS audio advanced through Media3')
     (root/'result.json').write_text(json.dumps({'status':'pass','playback':screen,'checks':['real import','real advancing PCM','native pause','rapid hero reversal','no leftover clone','back']},ensure_ascii=False))
 finally:
     screenshot('terminal')

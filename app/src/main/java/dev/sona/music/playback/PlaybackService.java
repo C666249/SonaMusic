@@ -884,6 +884,7 @@ public final class PlaybackService extends Service {
                 return;
             }
         }
+        if("direct".equals(song.source)){prepareAuthorizedDirect(song);return;}
         currentOffline = false;
         PlaybackNetworkGate.setBusy(this, true, "解析在线播放线路");
         final long generation = ++requestGeneration;
@@ -925,6 +926,23 @@ public final class PlaybackService extends Service {
         };
         if (immersiveListening) immersiveResolverTask = immersiveResolverExecutor.submit(resolveTask);
         else normalResolverTask = resolverExecutor.submit(resolveTask);
+    }
+
+    /** Explicit user-provided HTTPS audio, never resolved from a catalog or alternate provider. */
+    private void prepareAuthorizedDirect(Song song) {
+        ++requestGeneration;
+        cancelImmersiveResolution(); cancelNormalResolution();
+        currentResolution=null; currentOffline=false; routeProven=true;
+        preparing=true;lastError=null;
+        Uri uri=Uri.parse(song.sourceId);
+        if(!"https".equalsIgnoreCase(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null){preparing=false;lastError="仅支持已授权的 HTTPS 音频链接";notifyState();return;}
+        PlaybackNetworkGate.setBusy(this,true,"连接用户提供的音频");
+        trace.add("direct", "用户提供的授权音频链接");
+        try {
+            player.setMediaItem(MediaItem.fromUri(uri));
+            applyRestoredPositionBeforePrepare();player.prepare();player.setPlayWhenReady(playbackRequested);
+            updateMediaSession();updateNotification(false);notifyState();
+        } catch(Exception e){handlePlayerFailure(e);}
     }
 
     private void prepareOffline(OfflineStore.Record local) {

@@ -77,7 +77,7 @@ public final class MainActivity extends Activity implements PlaybackService.List
     private void handleBack(){if(backPending||isFinishing()||isDestroyed())return;if(!ready||web==null){finish();return;}backPending=true;web.evaluateJavascript("typeof window.sonaBack==='function' && window.sonaBack()",value->{backPending=false;if("false".equals(value)&&!isFinishing()&&!isDestroyed())finish();});}
     public boolean visible(){return visible&&!isFinishing()&&!isDestroyed();}
     public void send(String event,Object value){runOnUiThread(()->{if(ready&&!isDestroyed()){String json=value instanceof JSONObject||value instanceof JSONArray?value.toString():JSONObject.quote(String.valueOf(value)); web.evaluateJavascript("window.sonaEvent("+JSONObject.quote(event)+","+json+")",null);}});}
-    private JSONObject json(Song s){JSONObject j=s.toJson();try{j.put("id",s.key());j.put("dur",s.durationMs/1000d);j.put("art",art.getOrDefault(s.key(),""));}catch(Exception ignored){}return j;}
+    private JSONObject json(Song s){JSONObject j=s.toJson();if("direct".equals(s.source)){j.remove("sourceId");j.remove("variants");}try{j.put("id",s.key());j.put("dur",s.durationMs/1000d);j.put("art",art.getOrDefault(s.key(),""));}catch(Exception ignored){}return j;}
     private JSONArray songs(List<Song> list){JSONArray a=new JSONArray();for(Song s:list){known.put(s.key(),s);a.put(json(s));loadArt(s);}return a;}
     private void loadArt(Song s){
       if(art.containsKey(s.key())||!fetching.add(s.key()))return;
@@ -126,6 +126,16 @@ public final class MainActivity extends Activity implements PlaybackService.List
           JSONObject j=new JSONObject(payload);String id=j.optString("id");Song song=known.get(id);
           switch(name){
             case "import":choose();break;
+            case "direct":{
+                String url=j.optString("url").trim();
+                Uri uri=Uri.parse(url);
+                if(url.length()>4096||!"https".equalsIgnoreCase(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null){send("nativeError","仅支持已授权的 HTTPS 音频链接");break;}
+                String title=uri.getLastPathSegment();
+                if(title==null||title.isBlank())title="授权音频";
+                Song direct=new Song("direct",url,title,uri.getHost(),"","",0L);
+                known.put(direct.key(),direct);send("directReady",json(direct));
+                break;
+            }
             case "search":search(j.optString("q").trim().substring(0,Math.min(150,j.optString("q").trim().length())),++searchGeneration);break;
             case "check":updater.check(true);break;
             case "download":updater.accept();break;

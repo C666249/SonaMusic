@@ -38,6 +38,8 @@ public final class LearningInstrumentation extends Instrumentation {
                 require(c.getSharedPreferences("source_health_v8",0).edit().putBoolean("qa_written",true).commit(),"health flushed");
                 require(c.getSharedPreferences("lunaxy_track_routes_v1",0).edit().putBoolean("qa_written",true).commit(),"affinity flushed");
             } else if ("read".equals(phase)) {
+                String report=(String)Class.forName("dev.sona.music.SourceFailureReport").getMethod("summarize",String.class,boolean.class).invoke(null,"01:02:03.000  resolver-fail  example HTTP 403 https://test.invalid/private-token\n01:02:04.000  resolver-fail  initialization script error", false);
+                require(report.contains("访问或授权受限")&&report.contains("音源适配初始化失败")&&!report.contains("private-token"),"failure report typed and redacted");
                 require(health.ok(B,P,Q)==1&&health.fail(A,P,Q)==1,"counters survived process restart");
                 require(health.peekLearningScore(A,P,Q)<0&&health.peekLearningScore(B,P,Q)>0,"learning survived restart");
                 require(!health.cooling(A,P,Q),"failed route cooldown expired");

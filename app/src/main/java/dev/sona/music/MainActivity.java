@@ -35,6 +35,8 @@ public final class MainActivity extends Activity implements PlaybackService.List
     private int searchGeneration=0;
     private String lastKey="";
     private String lastState="";
+    private String failureKey="", failureReport="";
+    private boolean bundledPresent;
     
     private SonaUpdater updater;
     private final ServiceConnection connection=new ServiceConnection(){
@@ -48,6 +50,7 @@ public final class MainActivity extends Activity implements PlaybackService.List
         personalization=new PersonalizationStore(this);
         recommendations=new RecommendationEngine(this,new NeteaseApi(),new QQMusicApi(),personalization);
         updater=new SonaUpdater(this);
+        try(InputStream in=getAssets().open("source/huibq-latest.js")){bundledPresent=in.read()!=-1;}catch(IOException ignored){bundledPresent=false;}
         if((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)WebView.setWebContentsDebuggingEnabled(true);
         web=new WebView(this);
         web.setBackgroundColor(0xff25344f);
@@ -94,7 +97,7 @@ public final class MainActivity extends Activity implements PlaybackService.List
     }catch(Exception e){send("nativeError","无法读取本机曲库");}}
     @Override public void onPlaybackChanged(PlaybackSnapshot s){
       if(!ready)return;
-      try{JSONObject j=new JSONObject();j.put("playing",s.playing);j.put("pos",s.positionMs/1000d);j.put("duration",s.durationMs/1000d);j.put("preparing",service!=null&&service.isPreparing());j.put("error",s.error==null?"":s.error);j.put("mode",service==null?0:service.getPlayMode());j.put("index",s.queueIndex);if(s.song!=null){known.put(s.song.key(),s.song);j.put("song",json(s.song));loadArt(s.song);if(!s.song.key().equals(lastKey)){lastKey=s.song.key();refreshLibrary();}}else j.put("song",JSONObject.NULL);
+      try{JSONObject j=new JSONObject();j.put("playing",s.playing);j.put("pos",s.positionMs/1000d);j.put("duration",s.durationMs/1000d);j.put("preparing",service!=null&&service.isPreparing());j.put("error",s.error==null?"":s.error);if(s.error!=null&&!s.error.isEmpty()&&service!=null){String key=(s.song==null?"":s.song.key())+"|"+s.error;if(!key.equals(failureKey)){failureKey=key;failureReport=SourceFailureReport.summarize(service.diagnostics(),bundledPresent);}j.put("diagnostics",failureReport);}else{failureKey="";failureReport="";j.put("diagnostics","");}j.put("mode",service==null?0:service.getPlayMode());j.put("index",s.queueIndex);if(s.song!=null){known.put(s.song.key(),s.song);j.put("song",json(s.song));loadArt(s.song);if(!s.song.key().equals(lastKey)){lastKey=s.song.key();refreshLibrary();}}else j.put("song",JSONObject.NULL);
       send("playback",j);}catch(Exception ignored){}
     }
     private void choose(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);startActivityForResult(i,42);}

@@ -32,8 +32,8 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'
-      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
-      - run: python3 tests/verify.py && python3 tests/verify_range.py && gradle --no-daemon :app:assembleRelease
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'emulator' 'system-images;android-36;default;x86_64'
+      - run: python3 tests/verify.py && python3 tests/verify_range.py && gradle --no-daemon :app:assembleRelease :app:assembleDebugAndroidTest
       - name: Sign and verify package, version, and independent certificate
         env:
           SONA_KEYSTORE_B64: ${{ secrets.SONA_KEYSTORE_B64 }}
@@ -56,6 +56,22 @@ jobs:
           "$bt/apksigner" verify --verbose --print-certs stable-out/signed.apk > stable-out/signer.txt
           "$bt/aapt" dump badging stable-out/signed.apk > stable-out/badging.txt
           python3 scripts/release_manifest.py
+          # An unpublished code+1 package tests the actual permanent signature.
+          code=$(python3 -c 'import json; print(json.load(open("stable-out/stable-update.json"))["versionCode"])')
+          next=$((code+1))
+          testdir=$(mktemp -d "$RUNNER_TEMP/sona-upgrade.XXXX")
+          cp app/build.gradle.kts "$testdir/build.gradle.kts"
+          trap 'cp "$testdir/build.gradle.kts" app/build.gradle.kts; rm -rf "$testdir"; rm -f "$key" "$aligned"' EXIT
+          sed -i "s/versionCode = $code;/versionCode = $next;/" app/build.gradle.kts
+          gradle --no-daemon :app:assembleRelease
+          cp "$testdir/build.gradle.kts" app/build.gradle.kts
+          "$bt/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$testdir/next-aligned.apk"
+          "$bt/apksigner" sign --ks "$key" --ks-key-alias sona-release --ks-pass env:SONA_KEYSTORE_PASSWORD --key-pass env:SONA_KEYSTORE_PASSWORD --out "$testdir/next.apk" "$testdir/next-aligned.apk"
+          "$bt/apksigner" sign --ks "$key" --ks-key-alias sona-release --ks-pass env:SONA_KEYSTORE_PASSWORD --key-pass env:SONA_KEYSTORE_PASSWORD --out "$testdir/qa.apk" app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          "$bt/apksigner" verify --print-certs "$testdir/next.apk" | grep -i "certificate SHA-256 digest: $SIGNER_SHA256"
+          unset SONA_KEYSTORE_PASSWORD
+          rm -f "$key" "$aligned"
+          bash scripts/signed_upgrade_test.sh "stable-out/SONA-$code.apk" "$testdir/next.apk" "$testdir/qa.apk" "$next"
       - uses: actions/upload-artifact@v4
         with:
           name: SONA-stable-signed

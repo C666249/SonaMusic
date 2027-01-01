@@ -285,21 +285,33 @@ function heroTick(now){
  // If the native state/error message or viewport moves a destination while flying,
  // retarget from the CURRENT rendered pose, never jump or restart from the original.
  let moved=measurements.some(({rec,pose,sig})=>pose&&(!heroPoseClose(pose,rec.to)||sig!==rec.signature));
- if(moved){const remaining=Math.max(150,tl.end-now);for(const {rec,pose,sig} of measurements){rec.from={...rec.pose};if(!pose)continue;
+ if(tl.atEndpoint&&!moved){
+   // The previous frame was actually painted at the destination. Only now hand
+   // ownership to the real elements; the overlay was not removed in the same
+   // pre-paint callback as its last movement.
+   for(const {rec,pose} of measurements)if(pose)heroPaint(rec,pose,1);
+   stopHero();return
+ }
+ if(moved){tl.atEndpoint=false;tl.settles=0;const remaining=Math.max(150,tl.end-now);for(const {rec,pose,sig} of measurements){rec.from={...rec.pose};if(!pose)continue;
     if(sig!==rec.signature||['w','h','font','radius','line','spacing','weight'].some(k=>Math.abs(pose[k]-rec.to[k])>=.45))heroTarget(rec,rec.dest,pose);else for(const layer of rec.layers)layer.startWeight=layer.weight;
     rec.to=pose;
   }tl.start=now;tl.end=now+remaining;
  }
- const u=Math.max(0,Math.min(1,(now-tl.start)/Math.max(1,tl.end-tl.start))),e=1-Math.pow(1-u,3);
- // Maintain a single visual owner until the entire group is at its final geometry.
- for(const rec of flyMap.values()){
-   const b=Math.max(0,Math.min(1,u));heroPaint(rec,heroLerp(rec.from,rec.to,e),b)
+ let u=Math.max(0,Math.min(1,(now-tl.start)/Math.max(1,tl.end-tl.start)));
+ // Late/dropped frames should not cause a visible terminal jump. If a slow
+ // frame crossed the deadline with real distance remaining, keep the same
+ // visual owner and decelerate for a brief bounded settle segment.
+ if(u===1&&(tl.settles||0)<2&&[...flyMap.values()].some(r=>['x','y','w','h','font'].some(k=>Math.abs(r.pose[k]-r.to[k])>2))){
+   for(const rec of flyMap.values()){rec.from={...rec.pose};for(const layer of rec.layers)layer.startWeight=layer.weight}
+   tl.settles=(tl.settles||0)+1;tl.start=now;tl.end=now+100;u=0
  }
+ const e=1-Math.pow(1-u,3);
+ for(const rec of flyMap.values())heroPaint(rec,heroLerp(rec.from,rec.to,e),u);
  if(u<1){heroFrame=requestAnimationFrame(heroTick);return}
- // Exact target snapshot and visibility handoff within ONE animation frame;
- // there is no per-element onfinish or independent timeout which can reveal early.
+ // Paint and retain the exact endpoint for one browser frame before removing
+ // the group. Rapid reversal during this hold still captures the live pose.
  for(const {rec,pose} of measurements)if(pose)heroPaint(rec,pose,1);
- stopHero()
+ tl.atEndpoint=true;heroFrame=requestAnimationFrame(heroTick)
 }
 function morph(open,slot){
  const row=slot?.closest('.row'),mini=slot===$('miniArtSlot')||!row;

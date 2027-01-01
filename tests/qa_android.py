@@ -92,12 +92,14 @@ try:
     screen=c.js('({id:activeTrack.id,playing:state.playing,pos:state.pos,palette:ambient.dataset.palette})')
     assert screen['playing'] and screen['pos']>0
     print('Real local playback:',screen)
+    assert c.js('getComputedStyle(document.querySelector("#play svg")).fill === "rgb(255, 255, 255)"'), 'pause glyph must remain white'
     screenshot('03-playing')
     c.tap('#back');time.sleep(.12);c.tap('#miniOpen');time.sleep(.12);c.tap('#back')
     check_retry(lambda:c.js('flyMap.size===0 && document.querySelectorAll(".hero-suppressed,.hero-fly,.hero-aux").length===0 && !playerOpen'),'hero has not settled after rapid reversal',2)
     print('Hero cleanup:',c.js('({clones:flyMap.size,hidden:document.querySelectorAll(".hero-suppressed").length,open:playerOpen})'))
     c.tap('#miniOpen');time.sleep(.65);c.tap('#like');check_retry(lambda:c.js('state.favorites.some(t=>t.id===activeTrack.id)'),'native favorite failed',10)
     c.tap('#play');check_retry(lambda:c.js('!state.playing'),'pause failed')
+    assert c.js('getComputedStyle(document.querySelector("#play svg")).fill === "rgb(255, 255, 255)"'), 'play glyph must remain white'
     screenshot('04-paused')
     adb('shell','input','keyevent','4');time.sleep(.7)
     assert c.js('!playerOpen')

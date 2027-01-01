@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/emulator.yml
       - app/src/main/**
+      - app/src/androidTest/**
       - app/build.gradle*
       - tests/qa_android.py
 permissions:
@@ -31,7 +32,7 @@ jobs:
           sudo chmod a+rw /dev/kvm
           sdkmanager 'emulator' 'platforms;android-36' 'build-tools;36.0.0' 'system-images;android-36;default;x86_64'
           python3 tests/verify.py && python3 tests/verify_range.py
-          gradle --no-daemon :app:assembleDebug
+          gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
           python3 -m pip install websocket-client
       - name: Real device UI and local PCM playback
         run: |
@@ -68,6 +69,13 @@ jobs:
           adb shell wm dismiss-keyguard || true
           adb install app/build/outputs/apk/debug/app-debug.apk
           python3 tests/qa_android.py
+          adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb shell am instrument -w -e phase write dev.sona.music.test/dev.sona.music.qa.LearningInstrumentation | tee results/route-learning-write.txt
+          grep -q SONA_LEARNING_PASS_write results/route-learning-write.txt
+          adb shell am force-stop dev.sona.music
+          sleep 3
+          adb shell am instrument -w -e phase read dev.sona.music.test/dev.sona.music.qa.LearningInstrumentation | tee results/route-learning-restart.txt
+          grep -q SONA_LEARNING_PASS_read results/route-learning-restart.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

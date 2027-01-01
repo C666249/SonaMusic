@@ -50,8 +50,23 @@ public final class LearningInstrumentation extends Instrumentation {
                 require(routes.globalAffinityBonus(TRACK,Q,P,B)<bonus,"fresh failure reduces affinity");
                 routes.markFreshFailure(TRACK,P,Q,B);
                 require(routes.preferredRoute(TRACK,Q).isEmpty(),"twice failed route no longer preferred");
+                // Isolated test-only registry; all URLs are reserved example domains, never fetched.
+                Class<?> sourceClass=Class.forName("dev.sona.music.data.AuthorizedSourceStore");
+                Object store=sourceClass.getConstructor(Context.class).newInstance(c);
+                java.lang.reflect.Method summary=sourceClass.getMethod("summary"),save=sourceClass.getMethod("save",String.class,String.class,String.class,String.class),remove=sourceClass.getMethod("remove",String.class);
+                int prior=((org.json.JSONArray)summary.invoke(store)).length();
+                save.invoke(store,"","QA registry fixture","QA","https://example.invalid/qa-original.wav");
+                org.json.JSONArray records=(org.json.JSONArray)summary.invoke(store);
+                require(records.length()==prior+1,"source saved");
+                org.json.JSONObject row=records.getJSONObject(records.length()-1);
+                String id=row.getString("sourceId");
+                require(!row.toString().contains("example.invalid")&&row.getInt("version")==1,"source metadata redacted");
+                save.invoke(store,id,"QA updated","QA","https://example.invalid/qa-updated.wav");
+                require(((org.json.JSONArray)summary.invoke(sourceClass.getConstructor(Context.class).newInstance(c))).getJSONObject(records.length()-1).getInt("version")==2,"persistent source update");
+                try{save.invoke(store,id,"QA bad","","http://example.invalid/qa.wav");throw new AssertionError("insecure URL accepted");}catch(java.lang.reflect.InvocationTargetException expected){require(expected.getCause() instanceof IllegalArgumentException,"insecure URL rejected");}
+                require(Boolean.TRUE.equals(remove.invoke(store,id))&&((org.json.JSONArray)summary.invoke(store)).length()==prior,"source removed without touching other records");
             } else throw new IllegalArgumentException("unsupported phase");
-            result.putString("stream","SONA_LEARNING_PASS_"+phase+"\n");
+            result.putString("stream","SONA_LEARNING_PASS_"+phase+"\n"+("read".equals(phase)?"SONA_SOURCE_REGISTRY_PASS\n":""));
             finish(Activity.RESULT_OK,result);
         } catch(Throwable error) {
             result.putString("stream","SONA_LEARNING_FAIL_"+phase+": "+error.toString()+"\n");

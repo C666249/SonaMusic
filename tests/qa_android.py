@@ -147,6 +147,23 @@ try:
     assert c.js('!activeTrack.sourceId && !activeTrack.variants'),'raw direct URL leaked to WebView'
     screenshot('05-authorized-https')
     print('PASS: authorized self-generated HTTPS audio advanced through Media3')
+    # Actual persistent source manager interaction, separate authorized test URL.
+    c.tap('#back');check_retry(lambda:c.js('!playerOpen && flyMap.size===0'),'close direct player failed')
+    c.tap('#nav button[data-mode="library"]')
+    c.tap('#sourceAdd')
+    check_retry(lambda:c.js('document.getElementById("sourceForm").classList.contains("open")'),'source form failed')
+    for selector,value in [('#sourceTitle','QA authorized source'),('#sourceArtist','QA synthetic'),('#sourceUrl','https://localhost:18843/sona_saved.wav')]:
+        c.tap(selector);c.call('Input.insertText',{'text':value})
+    c.js('document.activeElement.blur()')
+    c.tap('#sourceAuthorized')
+    c.tap('#sourceSave')
+    check_retry(lambda:c.js('state.sourceConfig.some(x=>x.name==="QA authorized source" && x.version===1)'),'source registry not saved',12)
+    assert c.js('!JSON.stringify(state.sourceConfig).includes("localhost") && !JSON.stringify(state.authorized).includes("localhost")'), 'source URL leaked to web metadata'
+    c.tap('#sourceList .source-track')
+    check_retry(lambda:c.js('playerOpen && activeTrack.title==="QA authorized source" && state.playing && state.pos>0'),'saved source did not actually start',30)
+    screenshot('06-configured-source')
+    print('PASS: configured authorized source saved, redacted, and actual TLS playback advanced')
+
     (root/'result.json').write_text(json.dumps({'status':'pass','playback':screen,'checks':['real import','real advancing PCM','native pause','rapid hero reversal','no leftover clone','back']},ensure_ascii=False))
 finally:
     screenshot('terminal')

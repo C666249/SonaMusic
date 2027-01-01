@@ -39,6 +39,7 @@ public final class MainActivity extends Activity implements PlaybackService.List
     private boolean bundledPresent;
     
     private SonaUpdater updater;
+    private AuthorizedSourceStore authorizedSources;
     private final ServiceConnection connection=new ServiceConnection(){
         public void onServiceConnected(ComponentName n, IBinder b){service=((PlaybackService.LocalBinder)b).getService();service.setListener(MainActivity.this);refreshLibrary();}
         public void onServiceDisconnected(ComponentName n){service=null; send("nativeError","播放器连接已断开");}
@@ -50,6 +51,7 @@ public final class MainActivity extends Activity implements PlaybackService.List
         personalization=new PersonalizationStore(this);
         recommendations=new RecommendationEngine(this,new NeteaseApi(),new QQMusicApi(),personalization);
         updater=new SonaUpdater(this);
+        authorizedSources=new AuthorizedSourceStore(this);
         try(InputStream in=getAssets().open("source/huibq-latest.js")){bundledPresent=in.read()!=-1;}catch(IOException ignored){bundledPresent=false;}
         if((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)WebView.setWebContentsDebuggingEnabled(true);
         web=new WebView(this);
@@ -77,7 +79,7 @@ public final class MainActivity extends Activity implements PlaybackService.List
     private void handleBack(){if(backPending||isFinishing()||isDestroyed())return;if(!ready||web==null){finish();return;}backPending=true;web.evaluateJavascript("typeof window.sonaBack==='function' && window.sonaBack()",value->{backPending=false;if("false".equals(value)&&!isFinishing()&&!isDestroyed())finish();});}
     public boolean visible(){return visible&&!isFinishing()&&!isDestroyed();}
     public void send(String event,Object value){runOnUiThread(()->{if(ready&&!isDestroyed()){String json=value instanceof JSONObject||value instanceof JSONArray?value.toString():JSONObject.quote(String.valueOf(value)); web.evaluateJavascript("window.sonaEvent("+JSONObject.quote(event)+","+json+")",null);}});}
-    private JSONObject json(Song s){JSONObject j=s.toJson();if("direct".equals(s.source)){j.remove("sourceId");j.remove("variants");}try{j.put("id",s.key());j.put("dur",s.durationMs/1000d);j.put("art",art.getOrDefault(s.key(),""));}catch(Exception ignored){}return j;}
+    private JSONObject json(Song s){JSONObject j=s.toJson();if("direct".equals(s.source)){j.remove("sourceId");j.remove("variants");j.remove("fallbackSourceId");}try{j.put("id",s.key());j.put("dur",s.durationMs/1000d);j.put("art",art.getOrDefault(s.key(),""));}catch(Exception ignored){}return j;}
     private JSONArray songs(List<Song> list){JSONArray a=new JSONArray();for(Song s:list){known.put(s.key(),s);a.put(json(s));loadArt(s);}return a;}
     private void loadArt(Song s){
       if(art.containsKey(s.key())||!fetching.add(s.key()))return;
@@ -90,14 +92,14 @@ public final class MainActivity extends Activity implements PlaybackService.List
     }
     private void refreshLibrary(){if(!ready)return;try{
       List<Song> local=new ArrayList<>();for(OfflineStore.Record r:offline.all())if(r.exists())local.add(r.song);
-      JSONObject j=new JSONObject();j.put("local",songs(local));j.put("favorites",songs(library.favorites()));j.put("recent",songs(library.history()));
+      JSONObject j=new JSONObject();j.put("local",songs(local));j.put("authorized",songs(authorizedSources.songs()));j.put("sourceConfig",authorizedSources.summary());j.put("favorites",songs(library.favorites()));j.put("recent",songs(library.history()));
       if(service!=null)j.put("queue",songs(service.queueSnapshot()));else j.put("queue",new JSONArray());
       j.put("version",getPackageManager().getPackageInfo(getPackageName(),0).versionName);send("library",j);
       io.execute(()->{try{RecommendationEngine.PersonalizationInsights x=recommendations.insights(library.favorites(),library.playlists(),library.history());String summary="学习样本 "+x.learnedTracks+" 首 · 近期信号 "+x.recentEvents+" 次 · 完整播放 "+x.completes+" 次";if(!x.artists.isEmpty())summary+=" · 偏好 "+x.artists.get(0).name;send("taste",summary);SourceHealthStore health=new SourceHealthStore(this);JSONArray rows=new JSONArray();for(String provider:new String[]{"qdy","huibq","juhe","flower","grass","sixyin","ikun"}){JSONObject row=new JSONObject();row.put("provider",provider);JSONArray cells=new JSONArray();for(String platform:new String[]{"wy","tx","kw","kg"}){JSONObject cell=new JSONObject();cell.put("ok",health.platformOk(provider,platform));cell.put("fail",health.platformFail(provider,platform));cell.put("score",health.peekPlatformLearningScore(provider,platform));cells.put(cell);}row.put("cells",cells);rows.put(row);}send("matrix",rows);}catch(Exception ignored){}});
     }catch(Exception e){send("nativeError","无法读取本机曲库");}}
     @Override public void onPlaybackChanged(PlaybackSnapshot s){
       if(!ready)return;
-      try{JSONObject j=new JSONObject();j.put("playing",s.playing);j.put("pos",s.positionMs/1000d);j.put("duration",s.durationMs/1000d);j.put("preparing",service!=null&&service.isPreparing());j.put("error",s.error==null?"":s.error);if(s.error!=null&&!s.error.isEmpty()&&service!=null){String key=(s.song==null?"":s.song.key())+"|"+s.error;if(!key.equals(failureKey)){failureKey=key;failureReport=SourceFailureReport.summarize(service.diagnostics(),bundledPresent);}j.put("diagnostics",failureReport);}else{failureKey="";failureReport="";j.put("diagnostics","");}j.put("mode",service==null?0:service.getPlayMode());j.put("index",s.queueIndex);if(s.song!=null){known.put(s.song.key(),s.song);j.put("song",json(s.song));loadArt(s.song);if(!s.song.key().equals(lastKey)){lastKey=s.song.key();refreshLibrary();}}else j.put("song",JSONObject.NULL);
+      try{JSONObject j=new JSONObject();j.put("playing",s.playing);j.put("pos",s.positionMs/1000d);j.put("duration",s.durationMs/1000d);j.put("preparing",service!=null&&service.isPreparing());j.put("error",s.error==null?"":s.error);if(s.error!=null&&!s.error.isEmpty()&&service!=null){String key=(s.song==null?"":s.song.key())+"|"+s.error;if(!key.equals(failureKey)){failureKey=key;failureReport=SourceFailureReport.summarize(service.diagnostics(),bundledPresent,s.song!=null&&"direct".equals(s.song.source));}j.put("diagnostics",failureReport);}else{failureKey="";failureReport="";j.put("diagnostics","");}j.put("mode",service==null?0:service.getPlayMode());j.put("index",s.queueIndex);if(s.song!=null){known.put(s.song.key(),s.song);j.put("song",json(s.song));loadArt(s.song);if(!s.song.key().equals(lastKey)){lastKey=s.song.key();refreshLibrary();}}else j.put("song",JSONObject.NULL);
       send("playback",j);}catch(Exception ignored){}
     }
     private void choose(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);startActivityForResult(i,42);}
@@ -115,6 +117,7 @@ public final class MainActivity extends Activity implements PlaybackService.List
     private void search(String q,int generation){io.execute(()->{
        List<Song> local=new ArrayList<>();String needle=q.toLowerCase(Locale.ROOT);
        for(OfflineStore.Record r:offline.all())if(r.exists()&&(r.song.title+" "+r.song.artist+" "+r.song.album).toLowerCase(Locale.ROOT).contains(needle))local.add(r.song);
+       for(Song item:authorizedSources.songs())if((item.title+" "+item.artist).toLowerCase(Locale.ROOT).contains(needle))local.add(item);
        if(q.isBlank()){runOnUiThread(()->{if(generation==searchGeneration)send("search",songs(local));});return;}
        // Search only returns catalog metadata. Playback is an explicit separate action on a selected track.
        SearchPaginationApi api=new SearchPaginationApi();Map<String,List<Song>> catalogs=new LinkedHashMap<>();
@@ -134,6 +137,18 @@ public final class MainActivity extends Activity implements PlaybackService.List
                 if(title==null||title.isBlank())title="授权音频";
                 Song direct=new Song("direct",url,title,uri.getHost(),"","",0L);
                 known.put(direct.key(),direct);send("directReady",json(direct));
+                break;
+            }
+            case "sourceSave": {
+                String sourceId=j.optString("sourceId");
+                String title=j.optString("title"),artist=j.optString("artist"),url=j.optString("url");
+                if(!j.optBoolean("authorized")){send("sourceError","请确认有权访问该音频");break;}
+                io.execute(()->{try{authorizedSources.save(sourceId,title,artist,url);runOnUiThread(()->{send("sourceSaved","已保存授权音源");refreshLibrary();});}catch(Exception e){send("sourceError","保存失败，请检查名称、HTTPS 地址或是否已添加");}});
+                break;
+            }
+            case "sourceRemove": {
+                String sourceId=j.optString("sourceId");
+                io.execute(()->{try{if(!authorizedSources.remove(sourceId)){send("sourceError","音源不存在");return;}runOnUiThread(()->{send("sourceSaved","已移除音源配置");refreshLibrary();});}catch(Exception e){send("sourceError","删除失败");}});
                 break;
             }
             case "search":search(j.optString("q").trim().substring(0,Math.min(150,j.optString("q").trim().length())),++searchGeneration);break;

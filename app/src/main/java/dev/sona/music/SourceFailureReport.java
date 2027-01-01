@@ -7,7 +7,8 @@ import java.util.Map;
 /** On-device summary of observed playback outcomes; never emits raw URLs, tokens, IDs or track names. */
 public final class SourceFailureReport {
     private SourceFailureReport() {}
-    public static String summarize(String trace, boolean bundledPresent) {
+    public static String summarize(String trace, boolean bundledPresent) {return summarize(trace,bundledPresent,false);}
+    public static String summarize(String trace, boolean bundledPresent,boolean direct) {
         Map<String,Integer> count=new LinkedHashMap<>();
         if(trace!=null) for(String line:trace.split("\\r?\\n")) {
             if(!line.matches("^\\d\\d:\\d\\d:\\d\\d\\.\\d+  (resolver-fail|candidate-reject|media3-fail|http|prepare-error)  .*")) continue;
@@ -23,8 +24,8 @@ public final class SourceFailureReport {
         StringBuilder out=new StringBuilder("本次实际失败诊断（近期事件）");
         if(count.isEmpty())out.append("\n暂未得到可进一步分类的错误。");
         else for(Map.Entry<String,Integer> e:count.entrySet())out.append("\n").append(e.getKey()).append(" · ").append(e.getValue()).append(" 次");
-        if(!bundledPresent)out.append("\nHuibq：本发行包未配置内置来源。");
-        out.append("\n搜索结果仅为曲目信息，不代表可播放权限。");
+        if(!bundledPresent&&!direct)out.append("\nHuibq：本发行包未配置内置来源。");
+        out.append(direct?"\n授权链接直连，不依赖第三方音源插件。":"\n搜索结果仅为曲目信息，不代表可播放权限。");
         return out.toString();
     }
 }

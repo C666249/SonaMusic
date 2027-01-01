@@ -51,7 +51,7 @@ body{background:#10131d;min-height:100dvh}
 .app,.player{background:transparent;width:min(100%,520px);max-width:520px;box-shadow:none}
 .app{z-index:1;overflow:hidden;min-height:100dvh}
 .field{display:none!important}
-.app #shell,.app .dock{transition:opacity 270ms cubic-bezier(.18,.82,.22,1)}
+.app #shell,.app .dock{transition:opacity 270ms cubic-bezier(.18,.82,.22,1)}.app .dock{transition:opacity 270ms cubic-bezier(.18,.82,.22,1),transform .28s var(--ease)}
 .app.player-active #shell,.app.player-active .dock{opacity:0;pointer-events:none}
 .player{z-index:30;overflow-y:auto;min-height:100dvh}
 .player-main{max-width:none;padding:calc(15px + env(safe-area-inset-top)) 28px calc(14px + env(safe-area-inset-bottom));min-height:100dvh;gap:0;justify-content:flex-start}
@@ -109,7 +109,7 @@ body{background:#10131d;min-height:100dvh}
 .sources{margin:24px 0 8px}.sources .section-head{margin-bottom:8px}.source-add{display:flex;gap:5px;align-items:center;color:#fff}
 .source-add svg,.source-action svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .source-form{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .34s var(--ease),opacity .22s ease;pointer-events:none}
-.source-form.open{grid-template-rows:1fr;opacity:1;pointer-events:auto}.source-form-inner{overflow:hidden;min-height:0}
+.source-form.open{grid-template-rows:1fr;opacity:1;pointer-events:auto}.app.source-editing .dock{opacity:0;transform:translate(-50%,100%);pointer-events:none;transition:opacity .22s ease,transform .28s var(--ease)}.app.source-editing .dock *{pointer-events:none!important}.sources input,.sources button{scroll-margin-bottom:160px;scroll-margin-top:20px}.source-form-inner{overflow:hidden;min-height:0}
 .source-input{display:block;width:100%;border:1px solid #ffffff28;background:#ffffff14;border-radius:12px;padding:13px;margin:7px 0;color:white;outline:none;font-size:15px}
 .sources [hidden]{display:none!important}.source-input::placeholder{color:#fffe}.source-input:focus-visible{border-color:#fff;outline:0}
 .source-authorized{display:flex;align-items:center;gap:9px;font-size:13px;line-height:1.5;margin:12px 0;color:#fff}
@@ -265,8 +265,8 @@ function renderSources(){
    row.append(play,edit,remove);host.append(row)
  }
 }
-function showSourceForm(x=null){if(pendingSource)return;sourceEditing=x?.sourceId||'';$('sourceTitle').value=x?.name||'';$('sourceArtist').value=x?.artist||'';$('sourceUrl').value='';$('sourceAuthorized').checked=false;$('sourceStatus').textContent=x?'填写新的授权地址，旧地址不再显示。':'';$('sourceSave').textContent=x?'保存更新':'保存音源';$('sourceForm').inert=false;$('sourceAdd').setAttribute('aria-expanded','true');$('sourceForm').classList.add('open')}
-function closeSourceForm(){if(pendingSource)return;$('sourceForm').classList.remove('open');$('sourceForm').inert=true;$('sourceAdd').setAttribute('aria-expanded','false');$('sourceUrl').value='';$('sourceAuthorized').checked=false;sourceEditing=''}
+function showSourceForm(x=null){if(pendingSource)return;sourceEditing=x?.sourceId||'';$('sourceTitle').value=x?.name||'';$('sourceArtist').value=x?.artist||'';$('sourceUrl').value='';$('sourceAuthorized').checked=false;$('sourceStatus').textContent=x?'填写新的授权地址，旧地址不再显示。':'';$('sourceSave').textContent=x?'保存更新':'保存音源';$('sourceForm').inert=false;$('app').classList.add('source-editing');$('dock').inert=true;$('sourceAdd').setAttribute('aria-expanded','true');$('sourceForm').classList.add('open')}
+function closeSourceForm(){if(pendingSource)return;$('sourceForm').classList.remove('open');$('sourceForm').inert=true;$('app').classList.remove('source-editing');$('dock').inert=playerOpen;$('sourceAdd').setAttribute('aria-expanded','false');$('sourceUrl').value='';$('sourceAuthorized').checked=false;sourceEditing=''}
 function saveSource(){if(pendingSource)return;const title=$('sourceTitle').value.trim(),url=$('sourceUrl').value.trim(),artist=$('sourceArtist').value.trim();
  if(!title||!/^https:\/\//i.test(url)||!$('sourceAuthorized').checked){$('sourceStatus').textContent='请填写名称、HTTPS 地址，并确认授权。';return}
  pendingSource=true;$('sourceSave').disabled=true;$('sourceStatus').textContent='正在保存';native('sourceSave',{sourceId:sourceEditing,title,artist,url,authorized:true})}
@@ -397,7 +397,7 @@ window.sonaEvent=(event,value)=>{
   else if(event==='updateProgress'){showUpdate(value.stage,value.percent+'%  ·  '+value.speed+'\n'+value.eta,true);let e=$('lanes');if(e.children.length!==value.lanes.length){e.replaceChildren();for(const n of value.lanes){const d=document.createElement('div');d.className='lane';d.append(document.createElement('i'));e.append(d)}}value.lanes.forEach((x,i)=>e.children[i].firstChild.style.width=x+'%')}
   else if(event==='updateDone'){hideUpdate();notify(value)}
 };
-window.sonaBack=()=>{if($('updatePanel').classList.contains('open')){hideUpdate();return true}if(queueOpen){closeQueue();return true}if(playerOpen){closePlayer();return true}if(mode!=='home'){setMode('home');return true}return false};
+window.sonaBack=()=>{if($('sourceForm').classList.contains('open')&&!playerOpen){closeSourceForm();return true}if($('updatePanel').classList.contains('open')){hideUpdate();return true}if(queueOpen){closeQueue();return true}if(playerOpen){closePlayer();return true}if(mode!=='home'){setMode('home');return true}return false};
 setIcons();$('featureArt').src=emptyArt;for(const [m,label] of [['home','此刻'],['search','搜索'],['library','收藏']]){const b=document.createElement('button');b.dataset.mode=m;b.innerHTML=icons[m]+'<small>'+label+'</small>';b.onclick=()=>setMode(m);$('nav').append(b)}
 $('featureOpen').onclick=()=>{const t=all()[0];if(t)openPlayer(t,$('featureSlot'),all(),true);else native('import')};$('featurePlay').onclick=()=>native('import');$('importMore').onclick=()=>native('import');$('recommend').onclick=()=>{native('recommend');notify('正在探索音乐')};$('miniOpen').onclick=()=>openPlayer(activeTrack,$('miniArtSlot'),state.queue,false);
 $('diagnosticToggle').onclick=()=>{const panel=$('diagnosticPanel');if(panel.hidden&&state.diagnostics){panel.textContent=state.diagnostics;panel.hidden=false;$('diagnosticToggle').setAttribute('aria-expanded','true');panel.scrollIntoView({behavior:rm?'auto':'smooth',block:'nearest'})}else{panel.hidden=true;$('diagnosticToggle').setAttribute('aria-expanded','false')}};$('back').onclick=closePlayer;$('play').onclick=$('miniPlay').onclick=()=>native('toggle',{id:activeTrack.id});$('next').onclick=$('miniNext').onclick=()=>native('next');$('prev').onclick=()=>native('prev');$('shuffle').onclick=()=>native('mode',{mode:state.mode===1?0:1});$('repeat').onclick=()=>native('mode',{mode:state.mode===2?0:2});$('like').onclick=()=>native('favorite',{id:activeTrack.id});

@@ -152,14 +152,33 @@ try:
     c.tap('#nav button[data-mode="library"]')
     c.tap('#sourceAdd')
     check_retry(lambda:c.js('document.getElementById("sourceForm").classList.contains("open")'),'source form failed')
+    # The source form hides the fixed mini-player dock while editing. Centre
+    # controls in the visible viewport and verify real hit-testing before tapping.
+    def tap_source(selector):
+        locate='''(sel=>{const e=document.querySelector(sel);e.scrollIntoView({block:"center",inline:"nearest"});const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;const hit=document.elementFromPoint(x,y);return {x,y,hit:!!hit&&(e===hit||e.contains(hit)),target:hit?.id||hit?.className||""}})('''+json.dumps(selector)+')'
+        point=None
+        def ready():
+            nonlocal point
+            point=c.js(locate)
+            return point and point['hit']
+        check_retry(ready,'source field not touchable: '+selector,5)
+        c.call('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[dict(x=point['x'],y=point['y'])]})
+        c.call('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
+    check_retry(lambda:c.js('document.getElementById("dock").inert && document.getElementById("app").classList.contains("source-editing")'),'fixed dock did not yield to source editing',5)
     for selector,value in [('#sourceTitle','QA authorized source'),('#sourceArtist','QA synthetic'),('#sourceUrl','https://localhost:18843/sona_saved.wav')]:
-        c.tap(selector);c.call('Input.insertText',{'text':value})
+        tap_source(selector)
+        check_retry(lambda:c.js('document.activeElement.id==='+json.dumps(selector[1:])),'source input focus wrong',4)
+        c.call('Input.insertText',{'text':value})
+        check_retry(lambda:c.js('document.querySelector('+json.dumps(selector)+').value==='+json.dumps(value)),'source input text not inserted',4)
     c.js('document.activeElement.blur()')
-    c.tap('#sourceAuthorized')
-    c.tap('#sourceSave')
+    time.sleep(.45)
+    tap_source('#sourceAuthorized')
+    check_retry(lambda:c.js('document.getElementById("sourceAuthorized").checked'),'source consent not checked',4)
+    tap_source('#sourceSave')
+    print('Source submission state:',c.js('({pending:pendingSource,status:document.getElementById("sourceStatus").textContent,playerOpen,mode})'))
     check_retry(lambda:c.js('state.sourceConfig.some(x=>x.name==="QA authorized source" && x.version===1)'),'source registry not saved',12)
     assert c.js('!JSON.stringify(state.sourceConfig).includes("localhost") && !JSON.stringify(state.authorized).includes("localhost")'), 'source URL leaked to web metadata'
-    c.tap('#sourceList .source-track')
+    tap_source('#sourceList .source-track')
     check_retry(lambda:c.js('playerOpen && activeTrack.title==="QA authorized source" && state.playing && state.pos>0'),'saved source did not actually start',30)
     screenshot('06-configured-source')
     print('PASS: configured authorized source saved, redacted, and actual TLS playback advanced')

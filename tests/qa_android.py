@@ -94,6 +94,27 @@ try:
     print('Real local playback:',screen)
     assert c.js('getComputedStyle(document.querySelector("#play svg")).fill === "rgb(255, 255, 255)"'), 'pause glyph must remain white'
     screenshot('03-playing')
+    # Real Android WebView frame sampling: exact visual SVG start, single group owner,
+    # live geometry retarget and simultaneous terminal handoff (synthetic UI-only perturbation).
+    c.tap('#back')
+    check_retry(lambda:c.js('flyMap.size===0 && !playerOpen'),'initial hero close failed',3)
+    c.js('''(()=>{window.heroTestFrames=[];window.heroTestStop=false;
+      function take(){heroTestFrames.push([...flyMap].map(([key,r])=>({key,pose:{...r.pose},rect:(()=>{const b=r.node.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width,h:b.height}})(),to:{...r.to},hidden:r.dest.classList.contains('hero-suppressed'),tag:r.layers[0].node.tagName})));if(!heroTestStop)requestAnimationFrame(take)}requestAnimationFrame(take);
+    })()''')
+    start_width=c.js('document.querySelector("#miniPlay svg").getBoundingClientRect().width')
+    c.tap('#miniOpen')
+    visual_width=c.js('''(()=>{const source=flyMap.get('play');if(!source||source.layers[0].node.tagName.toLowerCase()!=='svg')throw Error('hero icon was not actual SVG');document.querySelector('.player-main').style.paddingLeft='42px';return source.from.w})()''')
+    assert visual_width is not None and abs(visual_width-start_width)<1, (visual_width,start_width)
+    check_retry(lambda:c.js('flyMap.size===0 && playerOpen'),'hero retarget not finished',5)
+    frames=c.js('(()=>{heroTestStop=true;return heroTestFrames.filter(a=>a.length)})()')
+    assert len(frames)>=5, 'not enough Android frame samples'
+    assert all(len(a)==4 and all(e['hidden'] for e in a) for a in frames),'early handoff or missing shared element'
+    assert all(max(abs(e['pose'][k]-e['rect'][k]) for k in ('x','y','w','h'))<1 for a in frames for e in a),'rendered overlay bounds drift'
+    assert abs(frames[0][3]['pose']['w']-start_width)<8, 'start measured button hit area rather than SVG'
+    for e in frames[-1]:
+        assert max(abs(e['pose'][k]-e['to'][k]) for k in ['x','y','w','h','font'])<4,(e['key'],e['pose'],e['to'])
+    print('PASS: Android shared-element frame ownership, SVG bounds, live retarget, terminal poses',len(frames))
+    c.js("document.querySelector('.player-main').style.paddingLeft=''")
     c.tap('#back');time.sleep(.12);c.tap('#miniOpen');time.sleep(.12);c.tap('#back')
     check_retry(lambda:c.js('flyMap.size===0 && document.querySelectorAll(".hero-suppressed,.hero-fly,.hero-aux").length===0 && !playerOpen'),'hero has not settled after rapid reversal',2)
     print('Hero cleanup:',c.js('({clones:flyMap.size,hidden:document.querySelectorAll(".hero-suppressed").length,open:playerOpen})'))
